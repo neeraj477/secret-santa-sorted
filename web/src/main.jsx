@@ -87,4 +87,6 @@ function App() {
   );
 }
 
+// Apply the saved theme before the first paint, so dark-mode users don't see a white flash.
+applyMode(store("ss-dark") ? Mode.Dark : Mode.Light);
 createRoot(document.getElementById("root")).render(<App />);

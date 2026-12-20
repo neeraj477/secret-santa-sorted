@@ -26,8 +26,10 @@ const STEPS = [
 ];
 
 export default function Home({ notify }) {
-  const year = new Date().getFullYear();
-  const [f, setF] = useState({ name: "", organizerName: "", organizerCity: "", budget: "500", date: `${year}-12-25`, wishlist: "" });
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const xmasYear = now.getMonth() === 11 && now.getDate() > 25 ? now.getFullYear() + 1 : now.getFullYear();
+  const [f, setF] = useState({ name: "", organizerName: "", organizerCity: "", budget: "500", date: `${xmasYear}-12-25`, wishlist: "" });
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   const set = (k) => ({ detail }) => setF((x) => ({ ...x, [k]: detail.value }));
@@ -35,7 +37,7 @@ export default function Home({ notify }) {
 
   const submit = async () => {
     setTried(true);
-    if (!f.name.trim() || !f.organizerName.trim() || !f.date) return;
+    if (!f.name.trim() || !f.organizerName.trim() || !f.date || f.date < todayIso) return;
     setBusy(true);
     try {
       const r = await api("POST", "/groups", { ...f, wishlist: lines(f.wishlist) });
@@ -73,7 +75,7 @@ export default function Home({ notify }) {
             <Form
               actions={<Button variant="primary" loading={busy} formAction="submit">Create group</Button>}
             >
-              <SnowCap><Container header={<Header variant="h2" description="Takes about 30 seconds.">Start a group</Header>}>
+              <SnowCap holly><Container header={<Header variant="h2" description="Takes about 30 seconds.">Start a group</Header>}>
                 <SpaceBetween size="l">
                   <FormField label="Group name" errorText={tried && !f.name.trim() ? "Give your group a name." : ""}>
                     <Input value={f.name} onChange={set("name")} placeholder="College gang 2026" />
@@ -90,8 +92,14 @@ export default function Home({ notify }) {
                     <FormField label="Budget per gift" constraintText="In rupees.">
                       <Input type="number" inputMode="numeric" value={f.budget} onChange={set("budget")} />
                     </FormField>
-                    <FormField label="Exchange date">
-                      <DatePicker value={f.date} onChange={set("date")} placeholder="YYYY/MM/DD" openCalendarAriaLabel={() => "Choose exchange date"} />
+                    <FormField label="Exchange date" errorText={tried && f.date && f.date < todayIso ? "That date has already passed." : ""}>
+                      <DatePicker
+                        value={f.date}
+                        onChange={set("date")}
+                        placeholder="YYYY/MM/DD"
+                        isDateEnabled={(d) => d >= new Date(now.getFullYear(), now.getMonth(), now.getDate())}
+                        openCalendarAriaLabel={() => "Choose exchange date"}
+                      />
                     </FormField>
                   </ColumnLayout>
                   <FormField label={<span>Your wishlist <i>- optional</i></span>} description="One gift idea per line.">

@@ -36,6 +36,26 @@ function Answer({ q, onAnswer }) {
   );
 }
 
+function Delivery({ gf }) {
+  const days = gf.daysLeft;
+  switch (gf.delivery) {
+    case "same_city":
+      return <StatusIndicator type="success">Same city: hand it over</StatusIndicator>;
+    case "post_by":
+      return <StatusIndicator type="info">Post by {niceDate(gf.shipBy)}</StatusIndicator>;
+    case "late":
+      return (
+        <StatusIndicator type="warning">
+          {days === 0 ? "It's today: send a digital gift" : `${days} day${days === 1 ? "" : "s"} left: send express`}
+        </StatusIndicator>
+      );
+    case "over":
+      return <StatusIndicator type="stopped">The exchange date has passed</StatusIndicator>;
+    default:
+      return <StatusIndicator type="pending">City unknown: ask them below</StatusIndicator>;
+  }
+}
+
 export default function Me({ gid, token, notify, setCrumb }) {
   const q = `?m=${encodeURIComponent(token)}`;
   const [state, , setData] = useAsync(() => api("GET", `/groups/${gid}/me${q}`), [gid, token]);
@@ -88,7 +108,7 @@ export default function Me({ gid, token, notify, setCrumb }) {
           <SpaceBetween size="l">
             {gf ? (
               <>
-                <SnowCap><Container header={<Header variant="h2" description="Only you can see this.">You're the Secret Santa for</Header>}>
+                <SnowCap holly><Container header={<Header variant="h2" description="Only you can see this.">You're the Secret Santa for</Header>}>
                   <SpaceBetween size="l">
                     <div className="ss-reveal">
                       <Burst />
@@ -102,13 +122,7 @@ export default function Me({ gid, token, notify, setCrumb }) {
                         { label: "Budget", value: rupees(d.group.budget) },
                         {
                           label: "Delivery",
-                          value: gf.sameCity ? (
-                            <StatusIndicator type="success">Same city: hand it over</StatusIndicator>
-                          ) : gf.shipBy ? (
-                            <StatusIndicator type="warning">Post by {niceDate(gf.shipBy)}</StatusIndicator>
-                          ) : (
-                            "-"
-                          ),
+                          value: <Delivery gf={gf} />,
                         },
                       ]}
                     />
@@ -117,7 +131,7 @@ export default function Me({ gid, token, notify, setCrumb }) {
                 <div className="ss-fade-2"><Container header={<Header variant="h2" counter={`(${gf.wishlist.length})`}>{gf.name}'s wishlist</Header>}>
                   {gf.wishlist.length ? (
                     <SpaceBetween direction="horizontal" size="xs">
-                      {gf.wishlist.map((w) => <Badge key={w} color="blue">{w}</Badge>)}
+                      {gf.wishlist.map((w, i) => <Badge key={w} color={i % 2 ? "green" : "red"}>🎁 {w}</Badge>)}
                     </SpaceBetween>
                   ) : (
                     <Box color="text-body-secondary">Nothing yet. Ask them something below, anonymously.</Box>

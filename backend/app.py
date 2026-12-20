@@ -114,15 +114,41 @@ def log(g, text):
     g.setdefault("log", []).append({"t": int(time.time()), "text": text})
 
 
-def ship_by(g, santa, giftee):
-    same = santa["city"].strip().lower() == giftee["city"].strip().lower() and santa["city"].strip()
-    if same:
-        return {"sameCity": True, "shipBy": None}
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+POST_DAYS = 5  # typical inter-city courier time in India, with a buffer
+
+
+def today_ist():
+    return dt.datetime.now(IST).date()
+
+
+def ship_by(g, santa, giftee, today=None):
+    """Delivery advice for a Santa. `delivery` is one of:
+    same_city    - hand it over on the day
+    unknown_city - one of the two cities is missing, so a post-by date would be a guess
+    post_by      - post by `shipBy` (today or later)
+    late         - the normal post-by date has passed but the exchange hasn't: send express today
+    over         - the exchange date has passed
+    """
+    today = today or today_ist()
+    a, b = santa["city"].strip().lower(), giftee["city"].strip().lower()
     try:
-        d = dt.date.fromisoformat(g["date"]) - dt.timedelta(days=5)
-        return {"sameCity": False, "shipBy": d.isoformat()}
+        exchange = dt.date.fromisoformat(g["date"])
     except ValueError:
-        return {"sameCity": False, "shipBy": None}
+        exchange = None
+    out = {"sameCity": False, "shipBy": None, "delivery": "unknown_city", "daysLeft": None}
+    if exchange:
+        out["daysLeft"] = (exchange - today).days
+    if exchange and exchange < today:
+        return {**out, "delivery": "over"}
+    if a and b and a == b:
+        return {**out, "sameCity": True, "delivery": "same_city"}
+    if not a or not b or not exchange:
+        return out
+    post = exchange - dt.timedelta(days=POST_DAYS)
+    if post >= today:
+        return {**out, "shipBy": post.isoformat(), "delivery": "post_by"}
+    return {**out, "delivery": "late"}
 
 
 def new_member(name, city, wishlist):
@@ -162,9 +188,11 @@ def create_group(body):
         raise ApiError(400, "Budget must be a number.")
     date = clean(body.get("date"), 10)
     try:
-        dt.date.fromisoformat(date)
+        when = dt.date.fromisoformat(date)
     except ValueError:
         raise ApiError(400, "Pick the exchange date.")
+    if when < today_ist():
+        raise ApiError(400, "The exchange date has already passed. Pick today or a later date.")
     admin = secrets.token_urlsafe(18)
     mtoken, me = new_member(org, body.get("organizerCity"), body.get("wishlist"))
     g = {

@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import random
 
@@ -46,7 +47,7 @@ def call(method, path, body=None, **q):
 
 
 def test_full_flow():
-    s, g = call("POST", "/groups", {"name": "Office Santa", "budget": 500, "date": "2026-12-25", "organizerName": "Neeraj", "organizerCity": "Ranchi"})
+    s, g = call("POST", "/groups", {"name": "Office Santa", "budget": 500, "date": (app.today_ist() + dt.timedelta(days=10)).isoformat(), "organizerName": "Neeraj", "organizerCity": "Ranchi"})
     assert s == 201
     gid, admin = g["groupId"], g["adminToken"]
     tokens = {"Neeraj": g["memberToken"]}
@@ -93,3 +94,28 @@ def test_full_flow():
     assert sorted(after.values()) == sorted(tokens)
     changed = [n for n in tokens if after[n] != seen[n]]
     assert 1 <= len(changed) <= 2 or "redrawn" in v["log"][-1]["text"]
+
+
+def test_ship_by_advice():
+    today = dt.date(2026, 12, 20)
+    g = lambda d: {"date": d}
+    m = lambda c: {"city": c}
+    # plenty of time, different cities -> post by exchange - 5 days
+    r = app.ship_by(g("2026-12-31"), m("Ranchi"), m("Pune"), today)
+    assert r["delivery"] == "post_by" and r["shipBy"] == "2026-12-26"
+    # normal post-by date already passed, exchange still ahead -> late, never a date in the past
+    r = app.ship_by(g("2026-12-22"), m("Ranchi"), m("Pune"), today)
+    assert r["delivery"] == "late" and r["shipBy"] is None
+    # same city (case/space-insensitive)
+    assert app.ship_by(g("2026-12-22"), m(" ranchi"), m("Ranchi "), today)["delivery"] == "same_city"
+    # a missing city means we can't advise a date
+    assert app.ship_by(g("2026-12-31"), m("Ranchi"), m(""), today)["delivery"] == "unknown_city"
+    assert app.ship_by(g("2026-12-31"), m(""), m(""), today)["delivery"] == "unknown_city"
+    # exchange already happened
+    assert app.ship_by(g("2026-12-19"), m("Ranchi"), m("Pune"), today)["delivery"] == "over"
+
+
+def test_past_exchange_date_rejected():
+    past = (app.today_ist() - dt.timedelta(days=1)).isoformat()
+    s, r = call("POST", "/groups", {"name": "G", "organizerName": "A", "date": past})
+    assert s == 400 and "passed" in r["error"]

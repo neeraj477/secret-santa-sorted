@@ -119,3 +119,37 @@ def test_past_exchange_date_rejected():
     past = (app.today_ist() - dt.timedelta(days=1)).isoformat()
     s, r = call("POST", "/groups", {"name": "G", "organizerName": "A", "date": past})
     assert s == 400 and "passed" in r["error"]
+
+
+def test_concurrent_join_is_retried_not_failed(monkeypatch):
+    """Bug 2: a join that races another write used to fail with 409."""
+    d = (app.today_ist() + dt.timedelta(days=10)).isoformat()
+    s, g = call("POST", "/groups", {"name": "Race", "organizerName": "A", "date": d})
+    gid = g["groupId"]
+    real_load = app.load
+    state = {"raced": False}
+
+    def racing_load(group_id):
+        grp = real_load(group_id)
+        if not state["raced"]:
+            state["raced"] = True
+            # someone else joins between our read and our write
+            call("POST", f"/groups/{gid}/join", {"name": "Sneaky"})
+        return grp
+
+    monkeypatch.setattr(app, "load", racing_load)
+    s, r = call("POST", f"/groups/{gid}/join", {"name": "Late"})
+    monkeypatch.setattr(app, "load", real_load)
+    assert s == 201, r
+    names = call("GET", f"/groups/{gid}/public")[1]["members"]
+    assert sorted(names) == ["A", "Late", "Sneaky"]  # nobody lost, nobody overwritten
+
+
+def test_many_simultaneous_joins():
+    import concurrent.futures as cf
+    d = (app.today_ist() + dt.timedelta(days=10)).isoformat()
+    gid = call("POST", "/groups", {"name": "Crowd", "organizerName": "A", "date": d})[1]["groupId"]
+    with cf.ThreadPoolExecutor(20) as ex:
+        res = list(ex.map(lambda i: call("POST", f"/groups/{gid}/join", {"name": f"F{i}"})[0], range(30)))
+    assert res.count(201) == 30
+    assert len(call("GET", f"/groups/{gid}/public")[1]["members"]) == 31

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import random
 import secrets
 import time
 
@@ -15,6 +16,8 @@ import draw as drawlib
 
 TABLE = os.environ.get("TABLE_NAME")
 _mem = {}  # local development store when TABLE_NAME is not set
+import threading
+_mem_lock = threading.Lock()
 
 if TABLE:
     import boto3
@@ -26,6 +29,16 @@ class ApiError(Exception):
     def __init__(self, status, msg):
         super().__init__(msg)
         self.status, self.msg = status, msg
+
+
+class Conflict(ApiError):
+    """Someone else saved the group between our read and our write."""
+
+    def __init__(self):
+        super().__init__(409, "Lots of people are using this group right now. Please try again in a moment.")
+
+
+CONFLICT_RETRIES = 8
 
 
 # ---------- storage ----------
@@ -65,15 +78,18 @@ def save(g, new=False):
                 )
         except ClientError as e:
             if e.response["Error"]["Code"] == "ConditionalCheckFailedException":
-                raise ApiError(409, "Someone else just changed this group. Please try again.")
+                if new:
+                    raise ApiError(409, "Please try again.")
+                raise Conflict()
             raise
     else:
-        cur = _mem.get(g["id"])
-        if new and cur:
-            raise ApiError(409, "Exists")
-        if not new and cur and cur[0] != v:
-            raise ApiError(409, "Someone else just changed this group. Please try again.")
-        _mem[g["id"]] = ((v + 1) if not new else 1, data)
+        with _mem_lock:  # atomic check-and-set, like DynamoDB's conditional put
+            cur = _mem.get(g["id"])
+            if new and cur:
+                raise ApiError(409, "Exists")
+            if not new and cur and cur[0] != v:
+                raise Conflict()
+            _mem[g["id"]] = ((v + 1) if not new else 1, data)
 
 
 # ---------- helpers ----------
@@ -430,7 +446,16 @@ def handler(event, context=None):
 
             raw = base64.b64decode(raw).decode()
         body = json.loads(raw) if raw else {}
-        status, data = route(method, path, query, body)
+        # A version clash means another request saved first. Re-read the latest
+        # group and apply this request again, instead of failing the user.
+        for attempt in range(CONFLICT_RETRIES):
+            try:
+                status, data = route(method, path, query, body)
+                break
+            except Conflict:
+                if attempt == CONFLICT_RETRIES - 1:
+                    raise
+                time.sleep(random.uniform(0.005, 0.03) * (attempt + 1))
     except ApiError as e:
         status, data = e.status, {"error": e.msg}
     except json.JSONDecodeError:

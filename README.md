@@ -2,7 +2,7 @@
 
 **Winter Hacks 2026 · Team Kaleshi_Coderz (Neeraj Mahajan, Simran Kumari)**
 
-**Live app:** LIVE_URL_PLACEHOLDER  
+**AWS:** built for AWS Lambda (Python 3.12) + Amazon DynamoDB + AWS Amplify (`template.yaml` / `deploy.sh`). The demo runs locally with the AWS SAM CLI and the AWS Lambda Runtime Interface Emulator (see [Run it](#run-it)).  
 **Demo video:** VIDEO_URL_PLACEHOLDER
 
 A Secret Santa for friends who live in different cities. Set a budget, share one link, mark who shouldn't draw whom, and draw. Everyone sees only their own person, not even the organiser can see the pairs. If someone drops out after the draw, the app re-routes their gift and changes as few matches as possible, so nobody else's surprise is spoiled.
@@ -178,33 +178,52 @@ Everything runs on the AWS Free Tier. Tokens in links are random, and only their
 
 ## Run it
 
-**Locally** (no AWS account needed, uses an in-memory store):
+**Locally, with AWS open-source tools** (no AWS account needed). This is how the demo video was recorded:
 
 ```bash
-python dev_server.py        # then open http://localhost:8000
-# to change the UI: cd web && npm install && npm run build   (writes to frontend/)
-cd backend && python -m pytest -q
+# 1. Run the Lambda handler inside the real Lambda runtime, using the
+#    AWS Lambda Runtime Interface Emulator + AWS Lambda Python runtime client
+pip install awslambdaric
+curl -Lo aws-lambda-rie https://github.com/aws/aws-lambda-runtime-interface-emulator/releases/latest/download/aws-lambda-rie
+chmod +x aws-lambda-rie
+cd backend && ../aws-lambda-rie python3 -m awslambdaric app.handler     # listens on :8080
+
+# 2. In another terminal: serve the UI and send /api/* to the emulator as Lambda Function URL events
+LAMBDA_RIE=http://localhost:8080 python dev_server.py                     # open http://localhost:8000
+
+# Check the infrastructure template with the AWS SAM CLI
+sam validate --lint
 ```
 
-**On AWS** (from AWS CloudShell):
+With Docker installed you can use the SAM CLI end to end instead: `sam build && sam local start-api`.
+Without `TABLE_NAME` the handler uses an in-memory store in place of DynamoDB.
+
+**Tests:** `cd backend && python -m pytest -q` (49 tests).
+
+**On AWS:**
 
 ```bash
-git clone https://github.com/neeraj477/secret-santa-sorted.git
-cd secret-santa-sorted && bash deploy.sh
+sam deploy --guided                       # template.yaml: Lambda + Function URL + HTTP API + DynamoDB
+# or, from AWS CloudShell, including Amplify Hosting for the UI:
+git clone https://github.com/neeraj477/secret-santa-sorted.git && cd secret-santa-sorted && bash deploy.sh
 ```
 
-The script creates the DynamoDB table, IAM role, Lambda function and Function URL, and the Amplify app, then prints the live URL. It's safe to re-run.
+`deploy.sh` creates the DynamoDB table, IAM role, Lambda function and Function URL, and the Amplify app, then prints the live URL. It's safe to re-run.
+
+**Frontend source:** `cd web && npm install && npm run build` writes to `frontend/`.
 
 ## Project layout
 
 ```
+template.yaml         AWS SAM template (Lambda, Function URL, HTTP API, DynamoDB)
 backend/app.py        Lambda handler: routes, storage, permissions
 backend/draw.py       Matching-based draw and dropout repair
-backend/test_app.py   Tests: draw validity, impossible rules, dropout, full API flow
+backend/test_app.py   Tests: draw validity, fairness, dropout, concurrency, full API flow
+backend/test_audit.py Regression tests for the engineering audit
 web/                  Frontend source: React + AWS Cloudscape Design System (Vite)
 frontend/             Built frontend that deploy.sh uploads to Amplify
 deploy.sh             One-command AWS deploy
-dev_server.py         Local server that runs the same Lambda handler
+dev_server.py         Local server: UI + Lambda Function URL events (direct, or via the Lambda RIE)
 ```
 
 ## AI tools used

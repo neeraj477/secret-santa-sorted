@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Secret Santa, Sorted - Winter Hacks 2026 (team Kaleshi_Coderz).
+  One Python Lambda (Function URL + HTTP API) and one DynamoDB table.
+  Local:  sam local start-api        (needs Docker)
+  Deploy: sam deploy --guided        (or bash deploy.sh from CloudShell)
+
+Parameters:
+  TokenSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Secret used to derive tokens from idempotency keys. Generate once (openssl rand -hex 32) and keep it.
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 10
+    MemorySize: 256
+
+Resources:
+  GroupsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: app.handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref GroupsTable
+          SS_SECRET: !Ref TokenSecret
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [dynamodb:GetItem, dynamodb:PutItem]
+              Resource: !GetAtt GroupsTable.Arn
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins: ["*"]
+          AllowMethods: [GET, POST]
+          AllowHeaders: [content-type, x-ss-token, idempotency-key]
+      Events:
+        Api:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+
+Outputs:
+  FunctionUrl:
+    Description: Put this in frontend/config.js as window.API_BASE (without the trailing slash)
+    Value: !GetAtt ApiFunctionUrl.FunctionUrl
+  TableName:
+    Value: !Ref GroupsTable

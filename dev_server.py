@@ -1,6 +1,11 @@
 """Run the app locally: python dev_server.py, then open http://localhost:8000
-Serves frontend/ and sends /api/* to the same Lambda handler used on AWS
-(with an in-memory store instead of DynamoDB)."""
+Serves frontend/ and turns each /api/* request into a Lambda Function URL event.
+
+By default the event goes straight to backend/app.py's handler (in-memory store).
+With LAMBDA_RIE=http://localhost:8080 it is sent instead to the AWS Lambda Runtime
+Interface Emulator, which runs the handler inside the real Lambda runtime
+(awslambdaric), exactly as AWS Lambda invokes it. See README "Run it locally".
+"""
 import json
 import os
 import sys
@@ -19,10 +24,17 @@ class H(SimpleHTTPRequestHandler):
     def _api(self, method):
         u = urlsplit(self.path)
         n = int(self.headers.get("content-length") or 0)
-        ev = {"requestContext": {"http": {"method": method}}, "rawPath": u.path[4:],
+        ev = {"version": "2.0", "requestContext": {"http": {"method": method, "path": u.path[4:]}}, "rawPath": u.path[4:],
               "queryStringParameters": dict(parse_qsl(u.query)),
               "headers": {k.lower(): v for k, v in self.headers.items()}, "body": self.rfile.read(n).decode() if n else "{}"}
-        r = app.handler(ev)
+        rie = os.environ.get("LAMBDA_RIE")
+        if rie:
+            import urllib.request
+            req = urllib.request.Request(rie.rstrip("/") + "/2015-03-31/functions/function/invocations",
+                                         data=json.dumps(ev).encode(), method="POST")
+            r = json.loads(urllib.request.urlopen(req, timeout=30).read())
+        else:
+            r = app.handler(ev)
         body = r["body"].encode()
         self.send_response(r["statusCode"])
         self.send_header("content-type", "application/json")
@@ -51,6 +63,6 @@ class H(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
-    print(f"http://localhost:{port}")
+    print(f"http://localhost:{port}" + (f"  (API via AWS Lambda RIE at {os.environ['LAMBDA_RIE']})" if os.environ.get("LAMBDA_RIE") else ""))
     ThreadingHTTPServer.request_queue_size = 256  # many friends joining at once
     ThreadingHTTPServer(("", port), H).serve_forever()

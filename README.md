@@ -3,7 +3,7 @@
 **Winter Hacks 2026 · Team Kaleshi_Coderz (Neeraj Mahajan, Simran Kumari)**
 
 **AWS:** built for AWS Lambda (Python 3.12) + Amazon DynamoDB + AWS Amplify (`template.yaml` / `deploy.sh`). The demo runs locally with the AWS SAM CLI and the AWS Lambda Runtime Interface Emulator (see [Run it](#run-it)).  
-**Demo video:** VIDEO_URL_PLACEHOLDER
+**Demo video:** https://youtu.be/VkE9xuhnvT0
 
 A Secret Santa for friends who live in different cities. Set a budget, share one link, mark who shouldn't draw whom, and draw. Everyone sees only their own person, not even the organiser can see the pairs. If someone drops out after the draw, the app re-routes their gift and changes as few matches as possible, so nobody else's surprise is spoiled.
 

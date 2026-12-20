@@ -64,7 +64,42 @@ def draw(member_ids, exclusions, rng=None):
             "No valid draw with these rules. Try removing an exclusion that involves: "
             + ", ".join(unmatched)
         ]
-    return {g: r for r, g in match_r.items()}, []
+    # The matching proves a valid draw exists, but which one it finds depends on
+    # the search order, so some draws would come up more often than others.
+    # For a fair draw we sample uniformly instead.
+    return _uniform_draw(members, allowed, {g: r for r, g in match_r.items()}, rng), []
+
+
+REJECTION_TRIES = 20000
+
+
+def _uniform_draw(members, allowed, fallback, rng):
+    """Pick uniformly at random among all valid draws.
+
+    Rejection sampling: shuffle the receivers and keep the first shuffle that
+    breaks no rule. Every valid draw is exactly equally likely. For normal
+    groups a valid shuffle turns up within a few tries (about 1 in 3 shuffles
+    is a valid derangement). Only for extremely constrained groups do we fall
+    back to randomising the known-valid matching with rule-preserving swaps.
+    """
+    ok = {m: set(allowed[m]) for m in members}
+    receivers = members[:]
+    for _ in range(REJECTION_TRIES):
+        rng.shuffle(receivers)
+        if all(r in ok[g] for g, r in zip(members, receivers)):
+            return dict(zip(members, receivers))
+    a = dict(fallback)
+    n = len(members)
+    for _ in range(400 * n):
+        if rng.random() < 0.5:  # swap two givers' receivers
+            g1, g2 = rng.sample(members, 2)
+            if a[g2] in ok[g1] and a[g1] in ok[g2]:
+                a[g1], a[g2] = a[g2], a[g1]
+        else:  # rotate three givers' receivers
+            g1, g2, g3 = rng.sample(members, 3)
+            if a[g2] in ok[g1] and a[g3] in ok[g2] and a[g1] in ok[g3]:
+                a[g1], a[g2], a[g3] = a[g2], a[g3], a[g1]
+    return a
 
 
 def repair_after_dropout(assignment, leaver, member_ids, exclusions, rng=None):

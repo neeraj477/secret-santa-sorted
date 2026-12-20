@@ -153,3 +153,41 @@ def test_many_simultaneous_joins():
         res = list(ex.map(lambda i: call("POST", f"/groups/{gid}/join", {"name": f"F{i}"})[0], range(30)))
     assert res.count(201) == 30
     assert len(call("GET", f"/groups/{gid}/public")[1]["members"]) == 31
+
+
+def _spread(ids, excl, n, seed):
+    import collections, itertools
+    al = draw.allowed_map(ids, excl)
+    valid = [p for p in itertools.permutations(ids) if all(p[i] in al[ids[i]] for i in range(len(ids)))]
+    rng = random.Random(seed)
+    c = collections.Counter()
+    for _ in range(n):
+        a = draw.draw(ids, excl, rng)[0]
+        c[tuple(a[g] for g in ids)] += 1
+    assert set(c) <= set(valid)
+    return len(valid), c
+
+
+def test_draw_is_fair_no_rules():
+    """Bug 3: some draws used to come up ~40% more often than others."""
+    total, c = _spread(list("ABCD"), [], 45000, 3)
+    assert len(c) == total == 9
+    expected = 45000 / total
+    assert max(c.values()) / min(c.values()) < 1.08
+    assert all(abs(v - expected) / expected < 0.05 for v in c.values())
+
+
+def test_draw_is_fair_with_couples():
+    ids = ["N", "S", "A", "R", "K", "I"]
+    total, c = _spread(ids, [("A", "R"), ("K", "I")], 116 * 400, 5)
+    assert len(c) == total == 116  # every valid draw can happen
+    assert max(c.values()) / min(c.values()) < 1.6  # was 1.9x; uniform noise at ~400/draw stays well below
+
+
+def test_heavily_constrained_still_valid():
+    # Force the fallback path: only one valid draw exists
+    ids = list("ABCDE")
+    al_target = {"A": "B", "B": "C", "C": "D", "D": "E", "E": "A"}
+    excl = [(g, r) for g in ids for r in ids if g != r and al_target[g] != r and al_target[r] != g]
+    a, problems = draw.draw(ids, excl, random.Random(0))
+    assert not problems and draw.is_valid(a, ids, excl)

@@ -72,6 +72,7 @@ function App() {
             },
           ]}
         />
+        <div className="ss-candy" aria-hidden="true" />
       </div>
       <AppLayout
         headerSelector="#top-nav"

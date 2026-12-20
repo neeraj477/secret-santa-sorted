@@ -54,6 +54,107 @@ When person X drops out, X's Santa (S) has lost their giftee and X's giftee (G) 
 
 Only the people whose match changed see a notice. Everyone else keeps their match, and nobody, the organiser included, learns who had whom. This logic is tested over hundreds of random groups (`backend/test_app.py`).
 
+## Engineering audit: bugs found and fixed
+
+After the first working version we audited the whole stack (API, data model, frontend, deploy script) for idempotency, concurrency, consistency, validation, security and reliability problems. Every item below was **reproduced first** (by a test or a probe script against the old code) and then fixed. `backend/test_audit.py` holds one regression test per backend item: the old backend fails 32 of its 38 tests, and the new one passes all of them.
+
+### Headline bugs
+
+| ID | Bug | Fix | Test |
+|---|---|---|---|
+| B1 | **Wrong delivery advice.** "Post by" was always exchange − 5 days, even if that date had passed or a city was missing; exchange dates in the past were accepted. | Advice is one of `same_city`, `post_by`, `late` (send express), `unknown_city`, `over`. Past dates are rejected by the API and greyed out in the date picker. | `test_ship_by_advice`, `test_past_exchange_date_rejected` |
+| B2 | **Simultaneous joins failed.** The optimistic version check caught the clash but returned *"Someone else just changed this group"* to the user, who wasn't added (1 in 20 under load). | On a version conflict, re-read and re-apply the request (up to 8 tries with jittered backoff). 200 of 200 simultaneous joins succeed. | `test_concurrent_join_is_retried_not_failed`, `test_many_simultaneous_joins` |
+| B3 | **Biased draw.** The matching search favoured some pairings: 1.4× with 4 people, 1.9× with two couples. | Matching only checks feasibility; the draw itself is uniform rejection sampling, with a rule-preserving swap walk as fallback. | `test_draw_is_fair_*` |
+
+### Idempotency
+
+Every write a client might retry (double-click, flaky mobile network, a timeout after the server already saved) now gives the same result whether it runs once or many times. The client sends an `Idempotency-Key` header, one UUID per user action, reused on retries. Instead of storing a "key → response" table, the server **derives** the new group id, member id, question id and tokens from the key with `HMAC(server secret, key)`. A replay therefore recomputes exactly the same ids and tokens and finds the record already there, and tokens are never stored in plain text (only SHA-256 hashes are).
+
+| ID | Bug | Fix |
+|---|---|---|
+| I1 | Retrying **create group** made a duplicate group. | Group id and tokens derived from the key; a conditional put that finds the group already there returns it. |
+| I2 | Retrying **join** after a lost response failed with *"name already taken"*, leaving the person with no private link. | Member id and token derived from the key; a replay returns the same link. |
+| I3 | Retrying a join that had succeeded, after the organiser drew names, failed with *"already drawn"*. | The replay check runs before the "already drawn" check. |
+| I4 | Retrying **draw** returned 409 even though the draw had succeeded. | Draw is idempotent: if names are drawn, return the current state; never redraw. |
+| I5 | Retrying **remove member** returned 404. | Removed members are remembered; removing again returns 200. |
+| I6 | Retrying **ask** stored duplicate questions. | Question id derived from the key. |
+| I7 | No-op updates (same city and wishlist) still wrote and bumped the version, causing needless conflicts for others. | Write only when something changed. The same applies to rule add/remove and answers (I8). |
+| I8 | Adding an existing rule or removing a missing one still wrote. | Both are no-ops without a write. |
+| I9 | Malformed idempotency keys were accepted. | Validated: `[A-Za-z0-9_-]{8,64}`. |
+
+### Concurrency and consistency
+
+| ID | Bug | Fix |
+|---|---|---|
+| C1 | DynamoDB reads were **eventually consistent**: right after the draw, a member's page could still say "waiting for the draw". | `ConsistentRead=True` on every load. |
+| C2 | The local store's check-then-write wasn't atomic across threads, so two writers could both pass the version check. | Guarded by a lock, matching DynamoDB's conditional put. |
+| C3 | Dev server's listen backlog was 5, so bursts of joins got connection resets. | Backlog 256. |
+
+### Input validation
+
+| ID | Bug | Fix |
+|---|---|---|
+| V1 | A wishlist sent as text was split into **single letters** (`"socks"` → `s, o, c, k, s`). | Text is split by lines; anything else that isn't a list is rejected. |
+| V2 | Duplicate wishlist items were kept, which also caused duplicate React keys and rendering glitches. | Deduplicated case-insensitively; capped at 10. |
+| V3 | A decimal budget (`499.99`) was rejected with a confusing "must be a number". | Decimals accepted and rounded. |
+| V4 | A negative budget was silently set to 0, and `true` was accepted as ₹1. | Must be a number from 0 to 1,00,000; booleans, NaN and ∞ rejected. |
+| V5 | Exchange dates years ahead (year 9999) were accepted. | Must be within the next year. |
+| V6 | A JSON body that wasn't an object (`[1,2]`, `null`, `42`) **crashed** the Lambda, returning a bare 502. | Rejected with 400. |
+| V7 | Non-text fields (objects, numbers) were stored as Python reprs like `"{'x': 1}"`. | Rejected with 400. |
+| V8 | **Look-alike names** with zero-width characters or full-width letters (`Sim​ran`, `ＳＩＭＲＡＮ`) got past the duplicate-name check. | NFKC normalisation, invisible characters stripped, case-folded comparison. |
+| V9 | Control and bidi-override characters (e.g. U+202E, which reverses text) could be stored to spoof names. | All Unicode control and format characters stripped. |
+| V10 | An empty answer was accepted and then displayed as "waiting for an answer". | Rejected. |
+| V11 | Malformed group and member ids went straight to the database. | Validated by pattern before any lookup. |
+
+### Data integrity and limits
+
+| ID | Bug | Fix |
+|---|---|---|
+| D1 | Draw rules could still be changed **after the draw** through the API, so the live draw could break a rule. | Rules are locked once names are drawn (409). |
+| D2 | The activity log grew forever. | Capped at the latest 100 entries. |
+| D3 | A busy group could exceed DynamoDB's 400 KB item limit, making every later write fail with a 500. | Size checked before writing; over 350 KB returns a clear 413. |
+
+### Security and privacy
+
+| ID | Bug | Fix |
+|---|---|---|
+| S1 | Private tokens travelled in the **query string**, so they ended up in access logs and browser history. | Sent in an `x-ss-token` header (query string still accepted for old links). Page links keep tokens in the `#fragment`, which browsers never send to servers. |
+| S2 | Private responses (who you're buying for) had no cache headers, so they could be cached by browsers or proxies. | `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, and `fetch(..., {cache: "no-store"})`. |
+| S3 | Group ids were 40 bits, short enough to scan for groups (each group's public page lists members' names). | 64-bit ids. |
+| S4 | Token checks used `==`, a comparison whose timing can leak how much of a token matched. | `hmac.compare_digest`. |
+| S5 | Unhandled errors returned a bare 502 with no JSON (and no CORS), so the UI couldn't show a message. | Catch-all returns JSON 500 without internals; details go to CloudWatch. |
+| S6 | API CORS allowed **any origin**. | After deploy, restricted to the app's Amplify domain (plus localhost). |
+| S7 | Wrong HTTP method returned 404. | 405. |
+| S8 | A removed member's link said "not valid", with no explanation. | 410 *"The organiser has removed you from this exchange."* |
+| S9 | No referrer policy. | `<meta name="referrer" content="no-referrer">`. |
+
+### Frontend reliability
+
+| ID | Bug | Fix |
+|---|---|---|
+| F1 | No request timeout: on a bad network, a button could spin forever. | 15 s timeout with `AbortController`. |
+| F2 | No retry on transient failures (network blip, 5xx, 429). | Up to 2 retries with exponential backoff and jitter. Safe because every write is idempotent (I1–I8). Verified in a browser by dropping the first response: the retry reused the key and got the original group back. |
+| F3 | Raw browser errors like *"Failed to fetch"* were shown to users. | Plain-language messages for timeouts and network failures. |
+| F4 | The organiser's page didn't update as friends joined from their phones. | Polls every 15 s until the draw, and refreshes when the tab regains focus. |
+| F5 | A member's page stayed on "waiting for the draw" until reloaded, and new answers didn't appear. | Polls every 20 s while waiting, and refreshes on focus. |
+| F6 | The rule picker let you choose the same person on both sides, which the API then rejected. | Picking someone on one side clears them from the other. |
+| F7 | Dark-mode users saw a white flash on every load. | Theme applied before the first render. |
+| F8 | The browser tab title never changed. | Per-page titles. |
+| F9 | Lists used names as React keys, so duplicates collided. | Index keys. |
+
+### Deploy script (`deploy.sh`)
+
+| ID | Bug | Fix |
+|---|---|---|
+| P1 | Re-running after a half-finished deploy failed on "permission statement already exists". | Permission steps are idempotent. |
+| P2 | Redeploys updated the code but never the configuration (environment variables, timeout). | `update-function-configuration` on every deploy. |
+| P3 | No persistent secret for token derivation. | Generated once with `openssl rand`, then kept across redeploys so existing links keep working. |
+| P4 | The zip uploaded to Amplify included stale bundles from older builds. | Only files referenced by `index.html` are uploaded. |
+| P5 | If Amplify hadn't finished after 2 minutes, the script stayed silent. | Prints a warning. |
+| P6 | The local dev server dropped request headers, so it behaved differently from Lambda (the header token was never seen). | Headers forwarded. |
+
+**Total: 53 issues found and fixed** (3 headline + 50 from the audit). We didn't pad the list. Smaller polish items, such as copy changes and the top-bar title truncation, aren't counted.
+
 ## Where AWS fits
 
 ```

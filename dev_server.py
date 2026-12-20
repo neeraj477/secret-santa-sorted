@@ -20,7 +20,8 @@ class H(SimpleHTTPRequestHandler):
         u = urlsplit(self.path)
         n = int(self.headers.get("content-length") or 0)
         ev = {"requestContext": {"http": {"method": method}}, "rawPath": u.path[4:],
-              "queryStringParameters": dict(parse_qsl(u.query)), "body": self.rfile.read(n).decode() if n else "{}"}
+              "queryStringParameters": dict(parse_qsl(u.query)),
+              "headers": {k.lower(): v for k, v in self.headers.items()}, "body": self.rfile.read(n).decode() if n else "{}"}
         r = app.handler(ev)
         body = r["body"].encode()
         self.send_response(r["statusCode"])

@@ -37,13 +37,21 @@ ROLE_ARN=arn:aws:iam::$ACCOUNT:role/$ROLE
 echo "==> Lambda function $FN"
 rm -f /tmp/fn.zip
 (cd backend && zip -q /tmp/fn.zip app.py draw.py)
+# Token-derivation secret: generated once, then kept, so links keep working across redeploys.
+SS_SECRET=$(aws lambda get-function-configuration --function-name "$FN" --region "$REGION" \
+  --query 'Environment.Variables.SS_SECRET' --output text 2>/dev/null || true)
+if [ -z "$SS_SECRET" ] || [ "$SS_SECRET" = "None" ]; then SS_SECRET=$(openssl rand -hex 32); fi
+ENV_VARS="Variables={TABLE_NAME=$TABLE,SS_SECRET=$SS_SECRET}"
 if aws lambda get-function --function-name "$FN" --region "$REGION" >/dev/null 2>&1; then
   aws lambda update-function-code --function-name "$FN" --zip-file fileb:///tmp/fn.zip --region "$REGION" >/dev/null
+  aws lambda wait function-updated-v2 --function-name "$FN" --region "$REGION"
+  aws lambda update-function-configuration --function-name "$FN" --environment "$ENV_VARS" \
+    --timeout 10 --memory-size 256 --region "$REGION" >/dev/null
 else
   for i in 1 2 3 4 5 6 7 8; do
     if aws lambda create-function --function-name "$FN" --runtime python3.12 --handler app.handler \
       --role "$ROLE_ARN" --zip-file fileb:///tmp/fn.zip --timeout 10 --memory-size 256 \
-      --environment "Variables={TABLE_NAME=$TABLE}" --region "$REGION" >/dev/null 2>/tmp/lambda.err; then
+      --environment "$ENV_VARS" --region "$REGION" >/dev/null 2>/tmp/lambda.err; then
       break
     fi
     echo "    waiting for the new IAM role to become usable..."; sleep 8
@@ -56,20 +64,22 @@ echo "==> Function URL"
 API=$(aws lambda get-function-url-config --function-name "$FN" --region "$REGION" --query FunctionUrl --output text 2>/dev/null || true)
 if [ -z "$API" ] || [ "$API" = "None" ]; then
   API=$(aws lambda create-function-url-config --function-name "$FN" --auth-type NONE --region "$REGION" \
-    --cors '{"AllowOrigins":["*"],"AllowMethods":["GET","POST"],"AllowHeaders":["content-type"]}' \
+    --cors '{"AllowOrigins":["*"],"AllowMethods":["GET","POST"],"AllowHeaders":["content-type","x-ss-token","idempotency-key"]}' \
     --query FunctionUrl --output text)
-  aws lambda add-permission --function-name "$FN" --statement-id public-url --action lambda:InvokeFunctionUrl \
-    --principal '*' --function-url-auth-type NONE --region "$REGION" >/dev/null
-  aws lambda add-permission --function-name "$FN" --statement-id public-url-invoke --action lambda:InvokeFunction \
-    --principal '*' --invoked-via-function-url --region "$REGION" >/dev/null 2>&1 || true
 fi
+# Idempotent: re-running after a half-finished deploy must not fail on "statement already exists".
+aws lambda add-permission --function-name "$FN" --statement-id public-url --action lambda:InvokeFunctionUrl \
+  --principal '*' --function-url-auth-type NONE --region "$REGION" >/dev/null 2>&1 || true
+aws lambda add-permission --function-name "$FN" --statement-id public-url-invoke --action lambda:InvokeFunction \
+  --principal '*' --invoked-via-function-url --region "$REGION" >/dev/null 2>&1 || true
 API=${API%/}
 echo "    API: $API"
 
 echo "==> Amplify Hosting"
 echo "window.API_BASE = \"$API\";" > frontend/config.js
 rm -f /tmp/site.zip
-(cd frontend && zip -qr /tmp/site.zip .)
+# Ship only what index.html references, not stale bundles from older builds.
+(cd frontend && zip -q /tmp/site.zip index.html config.js logo.svg $(grep -o 'assets/[^"]*' index.html | sort -u))
 APP_ID=$(aws amplify list-apps --region "$REGION" --query "apps[?name=='$APP'].appId | [0]" --output text)
 if [ -z "$APP_ID" ] || [ "$APP_ID" = "None" ]; then
   APP_ID=$(aws amplify create-app --name "$APP" --region "$REGION" --query app.appId --output text)
@@ -86,6 +96,12 @@ for i in $(seq 1 30); do
   [ "$STATUS" = "FAILED" ] && { echo "Amplify deployment failed"; exit 1; }
   sleep 4
 done
+[ "$STATUS" = "SUCCEED" ] || echo "    warning: Amplify deployment still $STATUS after 2 minutes; check the Amplify console"
+
+echo "==> Restrict API CORS to the site's own origin"
+SITE="https://main.$APP_ID.amplifyapp.com"
+aws lambda update-function-url-config --function-name "$FN" --region "$REGION" \
+  --cors "{\"AllowOrigins\":[\"$SITE\",\"http://localhost:8000\",\"http://localhost:5173\"],\"AllowMethods\":[\"GET\",\"POST\"],\"AllowHeaders\":[\"content-type\",\"x-ss-token\",\"idempotency-key\"],\"MaxAge\":600}" >/dev/null
 
 echo "==> Smoke test"
 curl -sS -o /dev/null -w "    API /groups/x/public -> HTTP %{http_code} (404 expected)\n" "$API/groups/x/public"

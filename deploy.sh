@@ -69,7 +69,7 @@ echo "    API: $API"
 echo "==> Amplify Hosting"
 echo "window.API_BASE = \"$API\";" > frontend/config.js
 rm -f /tmp/site.zip
-(cd frontend && zip -q /tmp/site.zip index.html config.js)
+(cd frontend && zip -qr /tmp/site.zip .)
 APP_ID=$(aws amplify list-apps --region "$REGION" --query "apps[?name=='$APP'].appId | [0]" --output text)
 if [ -z "$APP_ID" ] || [ "$APP_ID" = "None" ]; then
   APP_ID=$(aws amplify create-app --name "$APP" --region "$REGION" --query app.appId --output text)

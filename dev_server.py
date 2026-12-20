@@ -51,4 +51,5 @@ class H(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
     print(f"http://localhost:{port}")
+    ThreadingHTTPServer.request_queue_size = 256  # many friends joining at once
     ThreadingHTTPServer(("", port), H).serve_forever()

@@ -1,0 +1,95 @@
+import json
+import random
+
+import app
+import draw
+
+
+def test_draw_respects_rules_many_times():
+    ids = [f"p{i}" for i in range(8)]
+    excl = [("p0", "p1"), ("p2", "p3"), ("p4", "p5")]
+    for seed in range(300):
+        a, problems = draw.draw(ids, excl, random.Random(seed))
+        assert a and not problems
+        assert draw.is_valid(a, ids, excl)
+
+
+def test_impossible_draw_is_reported():
+    ids = ["a", "b", "c"]
+    a, problems = draw.draw(ids, [("a", "b"), ("a", "c")])
+    assert a is None and "a is excluded from everyone." in problems[0]
+    # Couple-heavy case with no derangement: a,b,c all mutually excluded except one edge
+    a, problems = draw.draw(["a", "b", "c", "d"], [("a", "b"), ("a", "c"), ("b", "c")])
+    assert a is None and problems
+
+
+def test_dropout_changes_few_and_stays_valid():
+    ids = [f"p{i}" for i in range(10)]
+    excl = [("p0", "p1"), ("p2", "p3")]
+    for seed in range(300):
+        rng = random.Random(seed)
+        a, _ = draw.draw(ids, excl, rng)
+        leaver = ids[seed % 10]
+        new, changed, method = draw.repair_after_dropout(a, leaver, ids, excl, rng)
+        rest = [i for i in ids if i != leaver]
+        assert draw.is_valid(new, rest, excl)
+        untouched = [g for g in rest if g not in changed]
+        assert all(new[g] == a[g] for g in untouched)
+        if method != "redraw":
+            assert len(changed) <= 2
+
+
+def call(method, path, body=None, **q):
+    ev = {"requestContext": {"http": {"method": method}}, "rawPath": path, "queryStringParameters": q, "body": json.dumps(body or {})}
+    r = app.handler(ev)
+    return r["statusCode"], json.loads(r["body"])
+
+
+def test_full_flow():
+    s, g = call("POST", "/groups", {"name": "Office Santa", "budget": 500, "date": "2026-12-25", "organizerName": "Neeraj", "organizerCity": "Ranchi"})
+    assert s == 201
+    gid, admin = g["groupId"], g["adminToken"]
+    tokens = {"Neeraj": g["memberToken"]}
+    for n, c in [("Simran", "Patna"), ("Aman", "Ranchi"), ("Riya", "Delhi"), ("Kabir", "Pune")]:
+        s, r = call("POST", f"/groups/{gid}/join", {"name": n, "city": c, "wishlist": ["woollen socks"]})
+        assert s == 201
+        tokens[n] = r["memberToken"]
+    s, r = call("POST", f"/groups/{gid}/join", {"name": "simran"})
+    assert s == 409
+    s, v = call("GET", f"/groups/{gid}/admin", t=admin)
+    ids = {m["name"]: m["id"] for m in v["members"]}
+    s, v = call("POST", f"/groups/{gid}/admin/exclusions", {"a": ids["Aman"], "b": ids["Riya"]}, t=admin)
+    assert s == 200 and len(v["exclusions"]) == 1
+    assert call("GET", f"/groups/{gid}/admin", t="wrong")[0] == 403
+    s, v = call("POST", f"/groups/{gid}/admin/draw", t=admin)
+    assert s == 200 and v["drawn"]
+    assert "assignment" not in json.dumps(v)  # organiser never sees pairs
+
+    seen = {}
+    for n, tok in tokens.items():
+        s, me = call("GET", f"/groups/{gid}/me", m=tok)
+        assert s == 200 and me["giftee"]["name"] != n
+        seen[n] = me["giftee"]["name"]
+    assert sorted(seen.values()) == sorted(tokens)
+    assert seen["Aman"] != "Riya" and seen["Riya"] != "Aman"
+
+    # anonymous question + answer
+    santa_of_simran = next(n for n, r in seen.items() if r == "Simran")
+    call("POST", f"/groups/{gid}/me/ask", {"text": "What's your shoe size?"}, m=tokens[santa_of_simran])
+    s, me = call("GET", f"/groups/{gid}/me", m=tokens["Simran"])
+    assert me["askedOfMe"][0]["text"] == "What's your shoe size?"
+    call("POST", f"/groups/{gid}/me/answer", {"id": me["askedOfMe"][0]["id"], "text": "UK 5"}, m=tokens["Simran"])
+    s, me = call("GET", f"/groups/{gid}/me", m=tokens[santa_of_simran])
+    assert me["askedByMe"][0]["answer"] == "UK 5"
+
+    # late dropout
+    s, v = call("POST", f"/groups/{gid}/admin/remove/{ids['Kabir']}", t=admin)
+    assert s == 200 and len(v["members"]) == 4
+    del tokens["Kabir"]
+    after = {}
+    for n, tok in tokens.items():
+        s, me = call("GET", f"/groups/{gid}/me", m=tok)
+        after[n] = me["giftee"]["name"]
+    assert sorted(after.values()) == sorted(tokens)
+    changed = [n for n in tokens if after[n] != seen[n]]
+    assert 1 <= len(changed) <= 2 or "redrawn" in v["log"][-1]["text"]

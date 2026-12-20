@@ -16,6 +16,7 @@ import Alert from "@cloudscape-design/components/alert";
 import ColumnLayout from "@cloudscape-design/components/column-layout";
 import { api, base, myGroups, niceDate, rupees } from "../api.js";
 import { CopyLink, ErrorState, Loading, useAsync } from "../ui.jsx";
+import { SnowCap } from "../winter.jsx";
 
 const ago = (t) => {
   const s = Math.max(0, Math.round(Date.now() / 1000 - t));
@@ -84,7 +85,7 @@ export default function Admin({ gid, token, notify, setCrumb }) {
       <SpaceBetween size="l">
         {drawError && <Alert type="error" header="Can't draw names yet" dismissible onDismiss={() => setDrawError("")}>{drawError}</Alert>}
 
-        <Container header={<Header variant="h2">Overview</Header>}>
+        <SnowCap><Container header={<Header variant="h2">Overview</Header>}>
           <KeyValuePairs
             columns={4}
             items={[
@@ -94,7 +95,7 @@ export default function Admin({ gid, token, notify, setCrumb }) {
               { label: "Missing wishlists", value: waiting ? <StatusIndicator type="warning">{waiting}</StatusIndicator> : <StatusIndicator type="success">None</StatusIndicator> },
             ]}
           />
-        </Container>
+        </Container></SnowCap>
 
         {g.drawn ? (
           <Alert type="success" header="Names are drawn">
@@ -106,7 +107,7 @@ export default function Admin({ gid, token, notify, setCrumb }) {
           </Container>
         )}
 
-        <Grid gridDefinition={[{ colspan: { default: 12, m: 7 } }, { colspan: { default: 12, m: 5 } }]}>
+        <div className="ss-fade-2"><Grid gridDefinition={[{ colspan: { default: 12, m: 7 } }, { colspan: { default: 12, m: 5 } }]}>
           <SpaceBetween size="l">
             <Table
               variant="container"
@@ -172,7 +173,7 @@ export default function Admin({ gid, token, notify, setCrumb }) {
               </SpaceBetween>
             </Container>
           </SpaceBetween>
-        </Grid>
+        </Grid></div>
       </SpaceBetween>
 
       <Modal

@@ -16,6 +16,7 @@ import Alert from "@cloudscape-design/components/alert";
 import ColumnLayout from "@cloudscape-design/components/column-layout";
 import { api, lines, niceDate, remember, rupees } from "../api.js";
 import { ErrorState, Loading, useAsync } from "../ui.jsx";
+import { SnowCap } from "../winter.jsx";
 
 export default function Join({ gid, notify, setCrumb }) {
   const [state] = useAsync(() => api("GET", `/groups/${gid}/public`), [gid]);
@@ -46,7 +47,7 @@ export default function Join({ gid, notify, setCrumb }) {
   return (
     <ContentLayout header={<Header variant="h1" description="You've been invited to a Secret Santa.">{g.name}</Header>}>
       <Grid gridDefinition={[{ colspan: { default: 12, m: 5 } }, { colspan: { default: 12, m: 7 } }]}>
-        <Container header={<Header variant="h2" counter={`(${g.members.length})`}>Exchange details</Header>}>
+        <SnowCap><Container header={<Header variant="h2" counter={`(${g.members.length})`}>Exchange details</Header>}>
           <SpaceBetween size="l">
             <KeyValuePairs
               columns={2}
@@ -64,7 +65,7 @@ export default function Join({ gid, notify, setCrumb }) {
               </Box>
             </div>
           </SpaceBetween>
-        </Container>
+        </Container></SnowCap>
 
         {g.drawn ? (
           <Alert type="info" header="Names have already been drawn">Ask the organiser to include you next time.</Alert>

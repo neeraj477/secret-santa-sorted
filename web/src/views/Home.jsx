@@ -16,6 +16,7 @@ import Table from "@cloudscape-design/components/table";
 import Link from "@cloudscape-design/components/link";
 import Icon from "@cloudscape-design/components/icon";
 import { api, lines, myGroups, remember } from "../api.js";
+import { SnowCap, WinterHero } from "../winter.jsx";
 
 const STEPS = [
   ["share", "Share one link", "Create a group and paste the join link in your group chat."],
@@ -47,18 +48,13 @@ export default function Home({ notify }) {
   };
 
   return (
-    <ContentLayout
-      header={
-        <Header
-          variant="h1"
-          description="A Secret Santa for friends in different cities. Set a budget, share one link, and draw names that respect who shouldn't get whom. If someone drops out late, we fix it without spoiling anyone else's surprise."
-        >
-          Secret Santa, Sorted
-        </Header>
-      }
-    >
-      <SpaceBetween size="l">
-        <Container>
+    <ContentLayout>
+      <SpaceBetween size="xl">
+        <WinterHero title="Secret Santa, Sorted">
+          A Secret Santa for friends in different cities. Set a budget, share one link, and draw names that respect who shouldn't get whom. If someone drops out late, we fix it without spoiling anyone else's surprise.
+          <div><Countdown /></div>
+        </WinterHero>
+        <div className="ss-fade"><Container>
           <ColumnLayout columns={4} variant="text-grid">
             {STEPS.map(([icon, title, text], i) => (
               <div key={title}>
@@ -70,14 +66,14 @@ export default function Home({ notify }) {
               </div>
             ))}
           </ColumnLayout>
-        </Container>
+        </Container></div>
 
-        <Grid gridDefinition={[{ colspan: { default: 12, m: 7 } }, { colspan: { default: 12, m: 5 } }]}>
+        <div className="ss-fade-2"><Grid gridDefinition={[{ colspan: { default: 12, m: 7 } }, { colspan: { default: 12, m: 5 } }]}>
           <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
             <Form
               actions={<Button variant="primary" loading={busy} formAction="submit">Create group</Button>}
             >
-              <Container header={<Header variant="h2" description="Takes about 30 seconds.">Start a group</Header>}>
+              <SnowCap><Container header={<Header variant="h2" description="Takes about 30 seconds.">Start a group</Header>}>
                 <SpaceBetween size="l">
                   <FormField label="Group name" errorText={tried && !f.name.trim() ? "Give your group a name." : ""}>
                     <Input value={f.name} onChange={set("name")} placeholder="College gang 2026" />
@@ -102,7 +98,7 @@ export default function Home({ notify }) {
                     <Textarea value={f.wishlist} onChange={set("wishlist")} placeholder={"Woollen socks\nA good book"} rows={3} />
                   </FormField>
                 </SpaceBetween>
-              </Container>
+              </Container></SnowCap>
             </Form>
           </form>
 
@@ -136,8 +132,20 @@ export default function Home({ notify }) {
               />
             )}
           </SpaceBetween>
-        </Grid>
+        </Grid></div>
       </SpaceBetween>
     </ContentLayout>
   );
+}
+
+function Countdown() {
+  const [now, setNow] = useState(Date.now());
+  React.useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const d = new Date(); let xmas = new Date(d.getFullYear(), 11, 25);
+  if (d > new Date(d.getFullYear(), 11, 26)) xmas = new Date(d.getFullYear() + 1, 11, 25);
+  let s = Math.max(0, Math.floor((xmas - now) / 1000));
+  const days = Math.floor(s / 86400); s %= 86400;
+  const hh = String(Math.floor(s / 3600)).padStart(2, "0"); s %= 3600;
+  const mm = String(Math.floor(s / 60)).padStart(2, "0"); const ss = String(s % 60).padStart(2, "0");
+  return <span className="ss-countdown">🎄 Christmas in <b>{days}d {hh}:{mm}:{ss}</b></span>;
 }

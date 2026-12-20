@@ -13,9 +13,9 @@ import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Alert from "@cloudscape-design/components/alert";
 import Badge from "@cloudscape-design/components/badge";
-import Icon from "@cloudscape-design/components/icon";
 import { api, lines, niceDate, remember, rupees } from "../api.js";
 import { CopyLink, ErrorState, Loading, useAsync } from "../ui.jsx";
+import { Burst, SnowCap } from "../winter.jsx";
 
 function Answer({ q, onAnswer }) {
   const [v, setV] = useState("");
@@ -88,11 +88,13 @@ export default function Me({ gid, token, notify, setCrumb }) {
           <SpaceBetween size="l">
             {gf ? (
               <>
-                <Container header={<Header variant="h2" description="Only you can see this.">You're the Secret Santa for</Header>}>
+                <SnowCap><Container header={<Header variant="h2" description="Only you can see this.">You're the Secret Santa for</Header>}>
                   <SpaceBetween size="l">
-                    <Box fontSize="display-l" fontWeight="bold">
-                      <Icon name="gen-ai" size="big" /> {gf.name}
-                    </Box>
+                    <div className="ss-reveal">
+                      <Burst />
+                      <span className="ss-reveal-gift" aria-hidden="true">🎁</span>
+                      <span className="ss-reveal-name">{gf.name}</span>
+                    </div>
                     <KeyValuePairs
                       columns={3}
                       items={[
@@ -111,8 +113,8 @@ export default function Me({ gid, token, notify, setCrumb }) {
                       ]}
                     />
                   </SpaceBetween>
-                </Container>
-                <Container header={<Header variant="h2" counter={`(${gf.wishlist.length})`}>{gf.name}'s wishlist</Header>}>
+                </Container></SnowCap>
+                <div className="ss-fade-2"><Container header={<Header variant="h2" counter={`(${gf.wishlist.length})`}>{gf.name}'s wishlist</Header>}>
                   {gf.wishlist.length ? (
                     <SpaceBetween direction="horizontal" size="xs">
                       {gf.wishlist.map((w) => <Badge key={w} color="blue">{w}</Badge>)}
@@ -120,7 +122,7 @@ export default function Me({ gid, token, notify, setCrumb }) {
                   ) : (
                     <Box color="text-body-secondary">Nothing yet. Ask them something below, anonymously.</Box>
                   )}
-                </Container>
+                </Container></div>
                 <Container header={<Header variant="h2" description="They'll see the question, but never who asked.">Ask {gf.name} anonymously</Header>}>
                   <SpaceBetween size="m">
                     <form onSubmit={async (ev) => { ev.preventDefault(); if (ask.trim() && (await post("ask", "ask", { text: ask }, "Question sent anonymously."))) setAsk(""); }}>

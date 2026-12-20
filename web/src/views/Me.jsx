@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
 import Container from "@cloudscape-design/components/container";
@@ -13,7 +13,7 @@ import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Alert from "@cloudscape-design/components/alert";
 import Badge from "@cloudscape-design/components/badge";
-import { api, lines, niceDate, remember, rupees } from "../api.js";
+import { api, lines, newKey, niceDate, remember, rupees, setTitle, usePoll } from "../api.js";
 import { CopyLink, ErrorState, Loading, useAsync } from "../ui.jsx";
 import { Burst, SnowCap } from "../winter.jsx";
 
@@ -57,8 +57,9 @@ function Delivery({ gf }) {
 }
 
 export default function Me({ gid, token, notify, setCrumb }) {
-  const q = `?m=${encodeURIComponent(token)}`;
-  const [state, , setData] = useAsync(() => api("GET", `/groups/${gid}/me${q}`), [gid, token]);
+  const auth = { token };
+  const [state, , setData] = useAsync(() => api("GET", `/groups/${gid}/me`, null, auth), [gid, token]);
+  const askKey = useRef(newKey());
   const [ask, setAsk] = useState("");
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState("");
@@ -67,16 +68,20 @@ export default function Me({ gid, token, notify, setCrumb }) {
     if (d) {
       remember(gid, { name: d.group.name, me: token });
       setCrumb([{ text: d.group.name, href: location.hash }, { text: "My page", href: location.hash }]);
+      setTitle(`${d.me.name} · ${d.group.name}`);
     }
   }, [d?.group?.name]);
+  // Waiting for the draw, or for an answer from your person: refresh in the background.
+  const waiting = !!d && (!d.giftee || d.askedByMe.some((x) => !x.answer));
+  usePoll(() => api("GET", `/groups/${gid}/me`, null, auth).then(setData, () => {}), 20000, waiting && !busy, [gid, token, busy]);
 
   if (state.loading) return <Loading />;
   if (state.error) return <ErrorState message={state.error.message} />;
 
-  const post = async (key, path, body, ok) => {
+  const post = async (key, path, body, ok, idem) => {
     setBusy(key);
     try {
-      setData(await api("POST", `/groups/${gid}/me/${path}${q}`, body));
+      setData(await api("POST", `/groups/${gid}/me/${path}`, body, { ...auth, key: idem }));
       if (ok) notify("success", ok);
       return true;
     } catch (e) {
@@ -131,7 +136,7 @@ export default function Me({ gid, token, notify, setCrumb }) {
                 <div className="ss-fade-2"><Container header={<Header variant="h2" counter={`(${gf.wishlist.length})`}>{gf.name}'s wishlist</Header>}>
                   {gf.wishlist.length ? (
                     <SpaceBetween direction="horizontal" size="xs">
-                      {gf.wishlist.map((w, i) => <Badge key={w} color={i % 2 ? "green" : "red"}>🎁 {w}</Badge>)}
+                      {gf.wishlist.map((w, i) => <Badge key={i} color={i % 2 ? "green" : "red"}>🎁 {w}</Badge>)}
                     </SpaceBetween>
                   ) : (
                     <Box color="text-body-secondary">Nothing yet. Ask them something below, anonymously.</Box>
@@ -139,9 +144,9 @@ export default function Me({ gid, token, notify, setCrumb }) {
                 </Container></div>
                 <Container header={<Header variant="h2" description="They'll see the question, but never who asked.">Ask {gf.name} anonymously</Header>}>
                   <SpaceBetween size="m">
-                    <form onSubmit={async (ev) => { ev.preventDefault(); if (ask.trim() && (await post("ask", "ask", { text: ask }, "Question sent anonymously."))) setAsk(""); }}>
+                    <form onSubmit={async (ev) => { ev.preventDefault(); if (ask.trim() && (await post("ask", "ask", { text: ask }, "Question sent anonymously.", askKey.current))) { setAsk(""); askKey.current = newKey(); } }}>
                       <div style={{ display: "flex", gap: 8 }}>
-                        <div style={{ flex: 1 }}><Input value={ask} onChange={({ detail }) => setAsk(detail.value)} placeholder="Tea or coffee? What's your size?" /></div>
+                        <div style={{ flex: 1 }}><Input value={ask} onChange={({ detail }) => { askKey.current = newKey(); setAsk(detail.value); }} placeholder="Tea or coffee? What's your size?" /></div>
                         <Button variant="primary" loading={busy === "ask"} formAction="submit">Ask</Button>
                       </div>
                     </form>

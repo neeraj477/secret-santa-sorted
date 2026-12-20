@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
 import Container from "@cloudscape-design/components/container";
@@ -14,7 +14,7 @@ import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import Badge from "@cloudscape-design/components/badge";
 import Alert from "@cloudscape-design/components/alert";
 import ColumnLayout from "@cloudscape-design/components/column-layout";
-import { api, lines, niceDate, remember, rupees } from "../api.js";
+import { api, lines, newKey, niceDate, remember, rupees, setTitle } from "../api.js";
 import { ErrorState, Loading, useAsync } from "../ui.jsx";
 import { SnowCap } from "../winter.jsx";
 
@@ -23,9 +23,10 @@ export default function Join({ gid, notify, setCrumb }) {
   const [f, setF] = useState({ name: "", city: "", wishlist: "" });
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
-  const set = (k) => ({ detail }) => setF((x) => ({ ...x, [k]: detail.value }));
+  const key = useRef(newKey());
+  const set = (k) => ({ detail }) => { key.current = newKey(); setF((x) => ({ ...x, [k]: detail.value })); };
   const g = state.data;
-  useEffect(() => { if (g) setCrumb([{ text: g.name, href: location.hash }, { text: "Join", href: location.hash }]); }, [g]);
+  useEffect(() => { if (g) { setCrumb([{ text: g.name, href: location.hash }, { text: "Join", href: location.hash }]); setTitle(`Join ${g.name}`); } }, [g]);
 
   if (state.loading) return <Loading />;
   if (state.error) return <ErrorState message={state.error.message} />;
@@ -35,7 +36,7 @@ export default function Join({ gid, notify, setCrumb }) {
     if (!f.name.trim()) return;
     setBusy(true);
     try {
-      const r = await api("POST", `/groups/${gid}/join`, { ...f, wishlist: lines(f.wishlist) });
+      const r = await api("POST", `/groups/${gid}/join`, { ...f, wishlist: lines(f.wishlist) }, { key: key.current });
       remember(gid, { name: g.name, me: r.memberToken });
       location.hash = `#/me/${gid}/${r.memberToken}`;
     } catch (e) {
@@ -60,7 +61,7 @@ export default function Join({ gid, notify, setCrumb }) {
               <Box variant="awsui-key-label">Already joined</Box>
               <Box padding={{ top: "xs" }}>
                 <SpaceBetween direction="horizontal" size="xs">
-                  {g.members.map((n) => <Badge key={n} color="grey">{n}</Badge>)}
+                  {g.members.map((n, i) => <Badge key={i} color="grey">{n}</Badge>)}
                 </SpaceBetween>
               </Box>
             </div>

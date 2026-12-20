@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import ContentLayout from "@cloudscape-design/components/content-layout";
 import Header from "@cloudscape-design/components/header";
 import Container from "@cloudscape-design/components/container";
@@ -15,7 +15,7 @@ import ColumnLayout from "@cloudscape-design/components/column-layout";
 import Table from "@cloudscape-design/components/table";
 import Link from "@cloudscape-design/components/link";
 import Icon from "@cloudscape-design/components/icon";
-import { api, lines, myGroups, remember } from "../api.js";
+import { api, lines, myGroups, newKey, remember, setTitle } from "../api.js";
 import { SnowCap, WinterHero } from "../winter.jsx";
 
 const STEPS = [
@@ -32,7 +32,9 @@ export default function Home({ notify }) {
   const [f, setF] = useState({ name: "", organizerName: "", organizerCity: "", budget: "500", date: `${xmasYear}-12-25`, wishlist: "" });
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
-  const set = (k) => ({ detail }) => setF((x) => ({ ...x, [k]: detail.value }));
+  const key = useRef(newKey()); // one key per group being created, reused on retries
+  React.useEffect(() => setTitle(""), []);
+  const set = (k) => ({ detail }) => { key.current = newKey(); setF((x) => ({ ...x, [k]: detail.value })); };
   const mine = Object.entries(myGroups());
 
   const submit = async () => {
@@ -40,7 +42,7 @@ export default function Home({ notify }) {
     if (!f.name.trim() || !f.organizerName.trim() || !f.date || f.date < todayIso) return;
     setBusy(true);
     try {
-      const r = await api("POST", "/groups", { ...f, wishlist: lines(f.wishlist) });
+      const r = await api("POST", "/groups", { ...f, wishlist: lines(f.wishlist) }, { key: key.current });
       remember(r.groupId, { name: f.name, admin: r.adminToken, me: r.memberToken });
       location.hash = `#/admin/${r.groupId}/${r.adminToken}`;
     } catch (e) {

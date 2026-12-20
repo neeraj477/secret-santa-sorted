@@ -1,6 +1,6 @@
 # 🎁 Secret Santa, Sorted
 
-**Winter Hacks 2026 · Team Kaleshi_Coderz (Neeraj Mahajan, Simran Kumari)**
+**Winter Hacks 2026 · Team Kaleshi_Coderz (Neeraj Mahajan, Simran)**
 
 **AWS:** built for AWS Lambda (Python 3.12) + Amazon DynamoDB + AWS Amplify (`template.yaml` / `deploy.sh`). The demo runs locally with the AWS SAM CLI and the AWS Lambda Runtime Interface Emulator (see [Run it](#run-it)).  
 **Demo video:** VIDEO_URL_PLACEHOLDER

@@ -11,6 +11,7 @@ import Join from "./views/Join.jsx";
 import Admin from "./views/Admin.jsx";
 import Me from "./views/Me.jsx";
 import { store } from "./api.js";
+import { Snowfall } from "./winter.jsx";
 
 function useHash() {
   const [hash, setHash] = useState(location.hash);
@@ -26,10 +27,12 @@ function App() {
   const hash = useHash();
   const [, view, gid, tok] = hash.split("/");
   const [dark, setDark] = useState(store("ss-dark") ?? false);
+  const [snow, setSnow] = useState(store("ss-snow") ?? true);
   const [flash, setFlash] = useState([]);
   const [crumb, setCrumb] = useState(null);
 
   useEffect(() => { applyMode(dark ? Mode.Dark : Mode.Light); store("ss-dark", dark); }, [dark]);
+  useEffect(() => { store("ss-snow", snow); }, [snow]);
   useEffect(() => { setFlash([]); setCrumb(null); }, [hash]);
 
   const notify = (type, content) => {
@@ -49,10 +52,12 @@ function App() {
 
   return (
     <>
+      <Snowfall on={snow} dark={dark} />
       <div id="top-nav" style={{ position: "sticky", top: 0, zIndex: 1002 }}>
         <TopNavigation
           identity={{ href: "#/", title: "Secret Santa, Sorted", logo: { src: "./logo.svg", alt: "Gift" } }}
           utilities={[
+            { type: "button", text: snow ? "❄ Snow on" : "Snow off", onClick: () => setSnow((x) => !x) },
             {
               type: "button",
               text: dark ? "Light mode" : "Dark mode",

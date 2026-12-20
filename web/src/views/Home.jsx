@@ -1,0 +1,143 @@
+import React, { useState } from "react";
+import ContentLayout from "@cloudscape-design/components/content-layout";
+import Header from "@cloudscape-design/components/header";
+import Container from "@cloudscape-design/components/container";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import Grid from "@cloudscape-design/components/grid";
+import Form from "@cloudscape-design/components/form";
+import FormField from "@cloudscape-design/components/form-field";
+import Input from "@cloudscape-design/components/input";
+import Textarea from "@cloudscape-design/components/textarea";
+import DatePicker from "@cloudscape-design/components/date-picker";
+import Button from "@cloudscape-design/components/button";
+import Box from "@cloudscape-design/components/box";
+import ColumnLayout from "@cloudscape-design/components/column-layout";
+import Table from "@cloudscape-design/components/table";
+import Link from "@cloudscape-design/components/link";
+import Icon from "@cloudscape-design/components/icon";
+import { api, lines, myGroups, remember } from "../api.js";
+
+const STEPS = [
+  ["share", "Share one link", "Create a group and paste the join link in your group chat."],
+  ["edit", "Friends add a wishlist", "Each person adds their city and a few gift ideas. No sign-up."],
+  ["security", "Set the rules", "Couples, siblings or last year's pairs won't draw each other."],
+  ["refresh", "Draw names", "Everyone sees only their own person. Not even you can see the pairs."],
+];
+
+export default function Home({ notify }) {
+  const year = new Date().getFullYear();
+  const [f, setF] = useState({ name: "", organizerName: "", organizerCity: "", budget: "500", date: `${year}-12-25`, wishlist: "" });
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const set = (k) => ({ detail }) => setF((x) => ({ ...x, [k]: detail.value }));
+  const mine = Object.entries(myGroups());
+
+  const submit = async () => {
+    setTried(true);
+    if (!f.name.trim() || !f.organizerName.trim() || !f.date) return;
+    setBusy(true);
+    try {
+      const r = await api("POST", "/groups", { ...f, wishlist: lines(f.wishlist) });
+      remember(r.groupId, { name: f.name, admin: r.adminToken, me: r.memberToken });
+      location.hash = `#/admin/${r.groupId}/${r.adminToken}`;
+    } catch (e) {
+      notify("error", e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ContentLayout
+      header={
+        <Header
+          variant="h1"
+          description="A Secret Santa for friends in different cities. Set a budget, share one link, and draw names that respect who shouldn't get whom. If someone drops out late, we fix it without spoiling anyone else's surprise."
+        >
+          Secret Santa, Sorted
+        </Header>
+      }
+    >
+      <SpaceBetween size="l">
+        <Container>
+          <ColumnLayout columns={4} variant="text-grid">
+            {STEPS.map(([icon, title, text], i) => (
+              <div key={title}>
+                <Box variant="awsui-key-label">
+                  <Icon name={icon} /> Step {i + 1}
+                </Box>
+                <Box variant="h3" padding={{ top: "xxs" }}>{title}</Box>
+                <Box variant="p" color="text-body-secondary">{text}</Box>
+              </div>
+            ))}
+          </ColumnLayout>
+        </Container>
+
+        <Grid gridDefinition={[{ colspan: { default: 12, m: 7 } }, { colspan: { default: 12, m: 5 } }]}>
+          <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
+            <Form
+              actions={<Button variant="primary" loading={busy} formAction="submit">Create group</Button>}
+            >
+              <Container header={<Header variant="h2" description="Takes about 30 seconds.">Start a group</Header>}>
+                <SpaceBetween size="l">
+                  <FormField label="Group name" errorText={tried && !f.name.trim() ? "Give your group a name." : ""}>
+                    <Input value={f.name} onChange={set("name")} placeholder="College gang 2026" />
+                  </FormField>
+                  <ColumnLayout columns={2}>
+                    <FormField label="Your name" errorText={tried && !f.organizerName.trim() ? "Enter your name." : ""}>
+                      <Input value={f.organizerName} onChange={set("organizerName")} placeholder="Neeraj" />
+                    </FormField>
+                    <FormField label="Your city" description="Used to work out posting dates.">
+                      <Input value={f.organizerCity} onChange={set("organizerCity")} placeholder="Ranchi" />
+                    </FormField>
+                  </ColumnLayout>
+                  <ColumnLayout columns={2}>
+                    <FormField label="Budget per gift" constraintText="In rupees.">
+                      <Input type="number" inputMode="numeric" value={f.budget} onChange={set("budget")} />
+                    </FormField>
+                    <FormField label="Exchange date">
+                      <DatePicker value={f.date} onChange={set("date")} placeholder="YYYY/MM/DD" openCalendarAriaLabel={() => "Choose exchange date"} />
+                    </FormField>
+                  </ColumnLayout>
+                  <FormField label={<span>Your wishlist <i>- optional</i></span>} description="One gift idea per line.">
+                    <Textarea value={f.wishlist} onChange={set("wishlist")} placeholder={"Woollen socks\nA good book"} rows={3} />
+                  </FormField>
+                </SpaceBetween>
+              </Container>
+            </Form>
+          </form>
+
+          <SpaceBetween size="l">
+            <Container header={<Header variant="h2">Why it's different</Header>}>
+              <SpaceBetween size="m">
+                <Box><Box variant="strong">The draw always works.</Box> It's solved as a matching problem, so if your rules make a draw impossible, it tells you exactly who's blocking it.</Box>
+                <Box><Box variant="strong">Truly secret.</Box> The organiser's view never contains the pairs.</Box>
+                <Box><Box variant="strong">Late dropouts, handled.</Box> Usually only one other person's match changes, and nobody else finds out who had whom.</Box>
+                <Box><Box variant="strong">Ship-by dates.</Box> Buying for someone in another city? You'll know when to post it.</Box>
+              </SpaceBetween>
+            </Container>
+            {mine.length > 0 && (
+              <Table
+                variant="container"
+                header={<Header variant="h2" counter={`(${mine.length})`}>Your groups</Header>}
+                items={mine}
+                columnDefinitions={[
+                  { id: "name", header: "Group", cell: ([gid, g]) => g.name || gid },
+                  {
+                    id: "open",
+                    header: "Open",
+                    cell: ([gid, g]) => (
+                      <SpaceBetween direction="horizontal" size="s">
+                        {g.admin && <Link href={`#/admin/${gid}/${g.admin}`}>Organise</Link>}
+                        {g.me && <Link href={`#/me/${gid}/${g.me}`}>My page</Link>}
+                      </SpaceBetween>
+                    ),
+                  },
+                ]}
+              />
+            )}
+          </SpaceBetween>
+        </Grid>
+      </SpaceBetween>
+    </ContentLayout>
+  );
+}
